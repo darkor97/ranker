@@ -1,0 +1,107 @@
+pool:
+  name: Azure Pipelines
+
+steps:
+- task: MicrosoftSecurityDevOps@1
+  displayName: 'Run Microsoft Security DevOps'
+  
+- task: AzureKeyVault@2
+  displayName: Download Secrets From Key Vault
+  inputs:
+    azureSubscription: 'dradivojevic (871ca4ff-f6ea-4222-9f41-f1e6ffcd1c31)'
+    KeyVaultName: 'ranker-key-vault'
+    SecretsFilter: '*'
+    RunAsPreJob: false
+
+- task: DotNetCoreCLI@2
+  displayName: Restore Dependencies
+  inputs:
+    command: 'restore'
+    projects: '**/*sln'
+    feedsToUse: 'select'
+    
+- task: UseDotNet@2
+  displayName: 'Install .NET Core SDK'
+  inputs:
+    version: '7.x'
+
+- task: DotNetCoreCLI@2
+  displayName: Build
+  inputs:
+    command: build
+    projects: '**/*Web/*.csproj'
+    arguments: '--configuration $(BuildConfiguration)'
+
+- task: DotNetCoreCLI@2
+  displayName: 'Install Entity Framework Tool Manifest'
+  inputs:
+    command: custom
+    custom: 'new'
+    arguments: tool-manifest
+
+- task: DotNetCoreCLI@2
+  displayName: 'Install Entity Framework'
+  inputs:
+    command: custom
+    custom: 'tool'
+    arguments: install dotnet-ef
+
+- task: UniversalPackages@0
+  displayName: 'Download Migrations'
+  inputs:
+    command: download
+    vstsFeed: 'Ranker/ranker'
+    vstsFeedPackage: 'ef-migrations'
+    vstsPackageVersion: '*'
+    downloadDirectory: '$(Build.SourcesDirectory)/App/Ranker.External/Ranker.Infrastructure/Migrations'
+
+- task: DotNetCoreCLI@2
+  displayName: 'Generate Migrations'
+  inputs:
+    command: custom
+    custom: 'ef'
+    arguments: migrations add $(Build.BuildNumber) --startup-project $(Build.SourcesDirectory)/App/Ranker.Web/Ranker.Web.csproj --project $(Build.SourcesDirectory)/App/Ranker.External/Ranker.Infrastructure/Ranker.Infrastructure.csproj --context RankerDbContext
+  env:
+    AZURE_CLIENT_ID: $(ClientId) 
+    AZURE_TENANT_ID: $(TenantId)
+    AZURE_CLIENT_SECRET: $(ClientSecret)
+
+- task: UniversalPackages@0
+  displayName: 'Upload Migrations'
+  inputs:
+    command: publish
+    publishDirectory: '$(Build.SourcesDirectory)/App/Ranker.External/Ranker.Infrastructure/Migrations'
+    vstsFeedPublish: 'Ranker/ranker'
+    vstsFeedPackagePublish: 'ef-migrations'
+    packagePublishDescription: 'Latest Ranker Entity Framework Migration'
+
+- task: DotNetCoreCLI@2
+  displayName: 'Generate SQL Script'
+  inputs:
+    command: custom
+    custom: 'ef'
+    arguments: migrations script --startup-project $(Build.SourcesDirectory)/App/Ranker.Web/Ranker.Web.csproj --output $(Build.SourcesDirectory)/EF/SQLScript.sql --idempotent --project $(Build.SourcesDirectory)/App/Ranker.External/Ranker.Infrastructure/Ranker.Infrastructure.csproj --context RankerDbContext
+  env:
+    AZURE_CLIENT_ID: $(ClientId) 
+    AZURE_TENANT_ID: $(TenantId)
+    AZURE_CLIENT_SECRET: $(ClientSecret)
+
+- task: DotNetCoreCLI@2
+  displayName: 'Publish Build Atrifact'
+  inputs:
+    command: publish
+    publishWebProjects: True
+    arguments: '--configuration $(BuildConfiguration) --output $(Build.ArtifactStagingDirectory)'
+    zipAfterPublish: True
+
+- task: PublishBuildArtifacts@1
+  displayName: 'Publish Entity Framework SQL Script'
+  inputs:
+    PathtoPublish: $(Build.SourcesDirectory)/EF
+    ArtifactName: EFScript
+
+- task: PublishPipelineArtifact@1
+  displayName: 'Upload Artifact'
+  inputs:
+    targetPath: '$(Build.ArtifactStagingDirectory)' 
+    artifactName: 'Ranker'

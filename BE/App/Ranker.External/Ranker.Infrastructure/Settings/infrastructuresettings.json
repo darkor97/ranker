@@ -1,0 +1,19 @@
+﻿{
+  "KeyVaulySecretNames": {
+    "AzureAd": {
+      "Instance": "",
+      "ClientId": "",
+      "TenantId": "",
+      "ClientSecret": "",
+      "AuthorizationUrl": "",
+      "TokenUrl": "",
+      "Scopes-Key": "",
+      "Scopes-Value": ""
+    },
+    "AzureDatabase": "AzureDatabase"
+  },
+  "KeyVault": {
+    "Uri": "https://ranker-key-vault.vault.azure.net/"
+  }
+
+}
